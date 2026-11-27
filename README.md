@@ -9,9 +9,7 @@ $ md-orphans
 docs/deployment.md: unlinked; add a reference from docs/README.md
 ```
 
-Written in Go. Uses [Goldmark](https://github.com/yuin/goldmark) and its
-[wiki-link extension](https://github.com/abhinav/goldmark-wikilink) to parse
-Markdown into a syntax tree. No regex-based Markdown parsing.
+Written in Go. Parses Markdown into an AST with [Goldmark](https://github.com/yuin/goldmark) and its [wiki-link extension](https://github.com/abhinav/goldmark-wikilink) — no regex parsing.
 
 ## Install
 
@@ -21,12 +19,13 @@ Requires Git and Go 1.22+:
 go install github.com/denismaciel/md-orphans@v0.1.0
 ```
 
-The executable lands in `$(go env GOPATH)/bin` unless `GOBIN` is set. Add that
-directory to your `PATH`.
+Or run directly with Nix:
 
-## pre-commit
+```sh
+nix run github:denismaciel/md-orphans
+```
 
-Add to `.pre-commit-config.yaml`:
+With [pre-commit](https://pre-commit.com/#golang), add to `.pre-commit-config.yaml`:
 
 ```yaml
 repos:
@@ -37,24 +36,20 @@ repos:
         # args: [--reachable]
 ```
 
-Then run `pre-commit install` and `pre-commit run md-orphans --all-files`.
-The hook scans the whole repository on every commit, including after deletions.
-[pre-commit](https://pre-commit.com/#golang) builds the Go executable in an
-isolated environment.
+Then run `pre-commit install` and `pre-commit run md-orphans --all-files`. The hook scans the entire repository on every commit, including after file deletions.
 
-## Usage
+## Quick start
 
 ```sh
-md-orphans                              # Scan the current Git repository
-md-orphans --reachable                  # Also catch disconnected link cycles
+md-orphans                              # scan the current Git repository
+md-orphans --reachable                  # also catch disconnected link cycles
 md-orphans --root README.md --root INDEX.md
 md-orphans --exclude 'vendor/**' --json /path/to/repo
 ```
 
-By default, every Markdown file needs a link from another Markdown file.
-`README.md` is the default entry point and needs no incoming link. Self-links
-do not count. With `--reachable`, every document must be reachable by following
-links from an entry point; missing or excluded entry points are errors.
+By default, every Markdown file must have an incoming link from another Markdown file, with `README.md` as the sole implicit entry point. Self-links do not count. With `--reachable`, every document must be reachable by following links from an entry point; missing or excluded entry points fail with an error.
+
+## Configuration
 
 Save repository defaults in `.md-orphans.toml`:
 
@@ -63,46 +58,46 @@ roots = ["README.md"]
 exclude = ["**/AGENTS.md", "vendor/**", "generated/**"]
 ```
 
-`--root` and `--exclude` add to the configuration; supplying any roots replaces
-the implicit `README.md` default. Exclusions use slash-separated globs, with
-`**` matching across directories. Excluded files neither require nor provide
-links. Use `--config FILE` for another config, or `--no-config` to ignore it.
+- `--root` and `--exclude` append to the configuration file; providing any root replaces the implicit `README.md` default.
+- Exclusions use slash-separated globs with `**` matching across directories. Excluded files neither require nor provide links.
+- Pass `--config FILE` for an alternate path, or `--no-config` to ignore config files. Unknown fields in config files are errors.
 
-Exit codes: **0** clean, **1** orphans found, **2** configuration or runtime error.
-`--json` emits a sorted array of `{path, suggested_parent}` objects; a parent
-without an available index is `null`. `--help` lists all options.
+### CLI options and exit codes
 
-## What counts
+Options may appear before or after the optional `[path inside repository]` argument:
+
+| Flag | Description |
+| --- | --- |
+| `--root PATH` | Entry-point document allowed to have no incoming link (repeatable) |
+| `--exclude GLOB` | Exclude a repository-relative glob supporting `**` (repeatable) |
+| `--config FILE` | Config path relative to repository (default `.md-orphans.toml`) |
+| `--no-config` | Ignore the configuration file |
+| `--reachable` | Require every document to be reachable from an entry point |
+| `--json` | Emit a sorted JSON array of `{path, suggested_parent}` objects |
+| `--version` | Print version |
+
+Exit codes: `0` clean, `1` orphans found, `2` configuration or runtime error. In `--json` mode, `suggested_parent` is the nearest ancestor `README.md` or `index.md`, or `null` if none exists.
+
+## Link resolution rules
+
+Counted as links:
 
 - Inline links, used full/collapsed/shortcut reference links, and `[[wiki|links]]`.
-- Links in tables, lists, blockquotes, and footnotes.
-- Relative and repository-root-relative paths, URL-encoded filenames, fragments,
-  extensionless `.md`/`.markdown` targets, and directory `README.md`/`index.md`.
-- Tracked and untracked `.md`/`.markdown` files; Git-ignored untracked files,
-  deleted files, symlinks, and submodule contents are skipped.
+- Links inside tables, lists, blockquotes, and footnotes.
+- Relative and repository-root-relative paths, URL-encoded filenames, fragments, extensionless `.md`/`.markdown` targets, and directory `README.md` / `index.md`.
+- Tracked and untracked `.md`/`.markdown` files (Git-ignored untracked files, deleted files, symlinks, and submodule contents are skipped).
 
-Code blocks, code spans, comments, images, wiki embeds, external URLs, raw HTML
-anchors, and unused reference definitions do not provide links. Paths are
-case-sensitive. Broken links and missing heading anchors are outside this tool's
-scope. The scan reads working-tree contents; stage related documentation changes
-together. Submodules can be checked separately.
+Not counted:
 
-The suggested parent is the nearest ancestor `README.md` or `index.md`. In
-`--reachable` mode, make sure that parent is reachable too.
+- Code blocks, code spans, comments, images, wiki embeds, external URLs, raw HTML anchors, and unused reference definitions.
+- Paths are case-sensitive. Broken links and missing heading anchors are out of scope.
+
+The scan reads working-tree contents; stage related documentation changes together. Submodules can be scanned separately.
 
 ## Development
 
-```sh
-go test -race ./...
-go vet ./...
-go run . --reachable
-```
-
-Issues and pull requests welcome. Keep changes focused and add regression tests
-for parser or link-resolution changes. CI runs tests on Linux, macOS, and Windows.
+See [docs/development.md](docs/development.md) for local setup, checks, and tests.
 
 ## License
 
-[MIT](LICENSE). Logo generated with OpenAI image generation; its
-[prompt](assets/logo-prompt.txt) is included. Logo and source are provided under
-the same license.
+[MIT](LICENSE). Logo generated with OpenAI image generation; its [prompt](assets/logo-prompt.txt) is included under the same license.
